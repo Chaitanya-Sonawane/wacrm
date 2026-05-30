@@ -1,0 +1,453 @@
+/**
+ * Cake Shop Bot — stateful WhatsApp ordering flow.
+ *
+ * Ported from cake-shop-automation-v4 and adapted to run inside the
+ * wacrm automation engine. Session state is stored in the
+ * `cake_shop_sessions` Supabase table.
+ *
+ * Required Supabase tables (run once via migration):
+ * ─────────────────────────────────────────────────────────────────
+ * create table if not exists cake_shop_sessions (
+ *   id          uuid primary key default gen_random_uuid(),
+ *   user_id     text not null,
+ *   contact_id  text not null,
+ *   step        text not null default 'start',
+ *   data        jsonb not null default '{}',
+ *   updated_at  timestamptz default now(),
+ *   unique (user_id, contact_id)
+ * );
+ *
+ * create table if not exists cake_shop_orders (
+ *   id                uuid primary key default gen_random_uuid(),
+ *   user_id           text not null,
+ *   contact_id        text not null,
+ *   order_id          text unique not null,
+ *   occasion          text,
+ *   cake_type         text,
+ *   delivery_datetime text,
+ *   delivery_mode     text,
+ *   address           text,
+ *   cake_message      text,
+ *   customer_name     text,
+ *   status            text not null default 'pending_review',
+ *   created_at        timestamptz default now()
+ * );
+ * ─────────────────────────────────────────────────────────────────
+ */
+
+import { supabaseAdmin } from './admin-client'
+import { sendTextViaWhatsApp } from './meta-send'
+
+// ── Types ────────────────────────────────────────────────────────
+
+export interface CakeShopBotConfig {
+  shop_name?: string
+  shop_address?: string
+  shop_phone?: string
+  owner_phone?: string
+}
+
+interface SessionData {
+  occasion?: string
+  cake_type?: string
+  delivery_datetime?: string
+  delivery_mode?: string
+  address?: string
+  cake_message?: string
+  customer_name?: string
+  order_id?: string
+  [key: string]: string | undefined
+}
+
+type ConversationStep =
+  | 'start'
+  | 'awaiting_menu_confirm'
+  | 'awaiting_occasion'
+  | 'awaiting_cake_choice'
+  | 'awaiting_datetime'
+  | 'awaiting_delivery_mode'
+  | 'awaiting_address'
+  | 'awaiting_message'
+  | 'awaiting_name'
+  | 'awaiting_confirm'
+  | 'order_submitted'
+
+// ── Menu data ────────────────────────────────────────────────────
+
+const CAKE_NAMES: string[] = [
+  'chocolate truffle', 'vanilla dream', 'red velvet', 'butterscotch delight',
+  'black forest', 'strawberry fresh cream', 'blueberry cream', 'mango delight',
+  'pineapple crush', 'oreo cream', 'photo print cake', 'fondant theme cake',
+  'number / letter cake', 'pull-me-up cake', 'pinata cake', 'bomb / explosive cake',
+  'naked / semi-naked cake', 'geode crystal p cake',
+  'eggless choco
+  'eggless vanilla ,
+]
+
+const MENU_TEXT = `🎂 *Our 
+
+*Cream Cakes* (500g / 1kg)
+0 ⭐
+• Vanilla Dream 🤍 — ₹650 / ₹1150
+• Red Velvet ❤️ — ₹850 / ₹1550 ⭐🔥
+•
+80 / ₹1400
+• Strawberry Fresh Cream 🍓 — ₹720 / ₹1300
+• Blueberry Cream — ₹1420
+• Mango Delight 🥭 — ₹760 / ₹1380
+• Pineapple Crush 🍍 — ₹680 / ₹1200
+• Oreo Cream 🖤 — ₹820 / ₹1500
+
+*Designer Cakes* (from price)
+• Photo Print Cake o
+• Fondant Theme Cake 🎭 — from ₹2200
+• Number / Letter Cake 🔢 — 2500
+• Pull-Me-Up Cake 🎊 — from ₹2800 🔥
+• Pinata Cake 🎯 — from ₹3000 🔥
+• Bomb / Explosive Cake 💥 — from ₹🔥
+
+*Eggless Specials* ✅
+• Eggless Chocolate Truffle 🍫 — ₹800 / ₹1450
+• Eggless Red Velvet ❤️ — ₹900 / ₹1650
+
+_
+
+Type a cake name to order it insng 📋`
+
+// ── Public entry point ───────────────────────────────────────────
+
+export async fu
+  userId: string
+g
+  conversationId: string
+string
+  config: CakeShopBotConfig
+
+  const { userId, contactId, convegs
+
+  const shopName = config.shop_nameShop'
+  const shopAddress = config.shop_mplex'
+  const shopPhone = config.shop3210'
+
+  const session = await g
+  consionStep
+  const data: SessionData = (ses
+
+  const send = (text: string) =>
+    sendTextViaWhatsApp({ext })
+
+  const norm = (t: string) => t.toLowerCase/g, '')
+  const matches = (t: stri{
+    const n = norm(t)
+    return kw.some((k) => n === k || n.ies(k))
+  }
+
+  // ── Gl──
+  if (matches(messageTex')) {
+    awaitontactId)
+    await send(
+      `No prob
+    )
+    return
+  }
+  if 
+    await send(
+      `Our tea}*`,
+
+    return
+}
+
+ ───────
+p) {
+    case 'sta
+    me)
+    case 'awaiting_menu_co:
+      return handleMenuConfirm(userId, contactId, mess)
+    case 'awaiting_occasion':
+      return handleOccasion(userId, co)
+    case 'awaiting_cake_choice':
+      return handleCakeChoice(userId, contactId, messageText,ion)
+    case 'awaiting_datetime':
+      return handleDatetime(userId, conta)
+    camode':
+      return handleDeliveryMode(userId, ress)
+    case 'awress':
+      return handleAddress(userId, contactId, messageText, da
+    case 'awaiting_message':
+      return handleCakeMessn)
+    case 'awaiting_name':
+ion)
+    case 'awaiting_confirm':
+      retu
+    case 'order_submitted':
+ }*`)
+turn
+    default:
+      await setSession(userId, c})
+      return handleopName)
+  }
+}
+
+──
+
+async function handleStrt(
+  use
+ oid>,
+  m
+  setSession: typeof _setSession,
+  shopName: string,
+) {
+  // Direct cake name typecasion
+  const lower = text.toLowerCas)
+  i))) {
+    const matched = CAKE_N
+    await setSessio
+    await send(`Great choice — 🌸`)
+    return
+  }
+
+    await se
+    await send(OCCASION_ASK)
+    return
+  }
+  if (matches(texe',
+    'hi', 'hello', 'hey', 'namaste', 'h
+    await setSes
+    await send(MENU_TEXT)
+    return
+  }
+  // Default welcome
+ ta)
+
+    `✨ *r 📋`,
+  )
+}
+
+async function handleMenuConfirm(
+  userId: string, contactId: string, text: string, data: Ses
+  send: (t: string) => Promise<void>,
+  matches: (t: string, ...kw: string[]
+  setSession: typeof _setSession,
+) 
+  const lower = text.toLowerCase()
+  const matched 
+  if (matched) {
+ im() })
+)
+    return
+  }
+  )) {
+   
+    await 
+    return
+  }
+  if (matches(text, 'menu', '1', 'show', 'catalogue')) {
+    T)
+ rn
+  }
+  await send(`Did you find something you love? 😊\n\nType the cake name to order it instantly, or:\n1️⃣ *MENU* — See menu again\n2️⃣ *ORDER* — Place an order`)
+}
+
+async function handleOccasion(
+  userId:,
+  send: (t: string) => Promise<void>,
+  setS
+) {
+  const occasionMap: Rring> = {
+    '1': 'Birthday 🎂', 💍',
+    '4': 'Baby Shower 🍼', '5': 'Corporate
+  }
+  const occasion = occasionMap[texim()
+  await setSession(userion })
+  await send(
+    `A *${occasion}* cake — hst)_`,
+  )
+}
+
+e(
+  userId: string, contactId: string, tionData,
+  send: (t: string) => Promise<void>,
+  matches: (t: string, ...kw: string[]) => boolean,
+  s
+) {
+  if (matches(text, 'menu', 'show menu'{
+    await send(MENU_TEXT)
+    
+  }
+  awam() })
+  await send(
+`,
+  )
+}
+
+async function handleDatetime(
+  u
+  send: (t: string) => Promise<void>,
+  setSession: typeof _setSession,
+) {
+  await setSession(userId, cont() })
+  await send(
+    `Almos
+  )
+}
+
+
+  userId,
+  send: (t: string) => Promise<void>,
+  moolean,
+  setSession: typeof _setSession,
+  s,
+) {
+  const isDelivery = matches(text, 'delivery', ', '1')
+  const mode = isp'
+  if (isDy) {
+    awaimode })
+    await send(
+      `Perfect! Home deli,
+
+  } else {
+   })
+    await 
+      `Shop pickup confirmed! 🏪\n\n📍 *${shopAddress}*\n⏰ Open: 9am – 8pm\n\n*Any message you'd like written on the cake?* ✍️\n\nExample: _"Happy Birthday Riya!"_\nOr reply *SKIP* if you don't ne
+    )
+  }
+}
+
+async function handleAddress(
+  usData,
+  send: (t: string) => Promise<void>,
+  setSession: typeo
+) {
+  await setSession(userId, contactId, 'awaiting_message', { .)
+  a(
+    `*Any message you'de.`,
+  )
+}
+
+async function handleCassage(
+  userIdssionData,
+  send: (t: string) => Proe<void>,
+  matches: (t:n,
+  setSession: typeof _setSessn,
+) {
+  cext.trim()
+  msg })
+  await send(`Lovely! 💝\n\n*Your name please?*\n_(So we can personalise your order)_`)
+}
+
+async function handleName(
+  userId:
+  send: (t: string) => Promise<void>,
+ n,
+) {
+  const newData = { ...data, customer_name: text() }
+  await setSessi
+  await send(build
+}
+
+async function handleC(
+  userI
+ 
+  ma,
+  setSession: typeof _setSession,
+  shopPhone: sring,
+) {
+  i) {
+    const a)
+    await setSession()
+    await send(
+      `ne}*`,
+    )
+    return
+  }
+  if (matches(textat')) {
+    await setSessi
+    await sSK}`)
+    return
+  }
+  a
+}
+
+// ── Helpers ──────────────────────────────────────────────────────
+
+function buildOrderSummary(data: SessionData): string {
+  return (
+    `Here's yo
+    `🎂 *Cake:* ${datan` +
+    `🎉 *Occasion:* ${data.oc
+    `📅 *Date & Time:* $` +
+    `🚚 *Mode:* ${data
+    (data.address ? `📍 *Addres'') +
+    (data.ca
+    `\nReply *CONFIRM* to submit ✅\nOr reply
+  )
+}
+
+async function saveg> {
+  const date =()
+  const orderId = `AB-${date.getF}`
+ ({
+    user_id: userId,
+ ,
+rId,
+    occasi
+    cake_type: data.cake_type ?? null,
+    delivery_datetim
+    de? null,
+    add
+  ,
+    customer_name: data.customer_name ?? null,
+    sw',
+  })
+  return orderId
+}
+
+// ── Session helpers ────────────────────
+
+async f
+  const { data
+    .from('cake_shop_sessins')
+    .select('step, data')
+    .eq('usd)
+ ontactId)
+    .maybeSingle()
+  return data ?? null
+}
+
+async function _setSession(
+  userId: string,
+  contactId: string,
+  step: Conv
+  data: SessionData = ,
+) {
+  await supabaseAdmin()
+    .from('cake_shop_sessions')
+ (
+},
+   ' },
+    )
+}
+
+// allers
+const setS
+
+async function clearSession(userId: string, contactId: st{
+  awa
+    
+    .delete()
+    .eq('user_id', userId)
+    .eq('con
+}
+
+// ── Static strings ───────────────────────────────────────────────
+
+const on?*
+
+1️⃣
+2️⃣ Anniveary 💑
+3️⃣ Wedding 💍
+4️⃣ Baby Shower 🍼
+5️⃣ Corporate Event 💼
+6️⃣ Jus
+
+Reply with a number or type your occasion.`
